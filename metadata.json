@@ -1,6 +1,0 @@
-{
-  "name": "Bee-Eater Pellet Logger",
-  "description": "Offline-capable bilingual Persian/English field and laboratory application for logging, identifying, and exporting Bee-Eater pellet contents.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

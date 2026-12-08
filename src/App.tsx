@@ -1,8 +1,10 @@
+import { needsBackup, getStorageStats } from './utils/storage';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardList, Feather, Globe, Table2 } from 'lucide-react';
 import type {
   DatePresetOption,
   IdentificationEntry,
+  InsectOrder, 
   Language,
   PelletLog,
   SpeciesPresetOption,
@@ -33,6 +35,17 @@ const EMBLEM_URL = '/src/assets/images/bee_eater_emblem_1796738820660.jpg';
 type EditSource = 'list' | 'id' | 'export';
 
 export function App() {
+
+  const [showBackupBanner, setShowBackupBanner] = useState(false);
+
+useEffect(() => {
+  const check = () => setShowBackupBanner(needsBackup(5));
+  check();
+  const id = setInterval(check, 5000);
+  return () => clearInterval(id);
+}, []);
+
+
   const [lang, setLang] = useState<Language>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.LANG);
     return saved === 'en' ? 'en' : 'fa';
@@ -60,6 +73,11 @@ export function App() {
   const [emblemError, setEmblemError] = useState(false);
 
   const t = translations[lang];
+  const [storageStats, setStorageStats] = useState(() => getStorageStats());
+
+  useEffect(() => {
+    setStorageStats(getStorageStats());
+  }, [pellets, identifications]);
 
   useEffect(() => {
     const dir = lang === 'fa' ? 'rtl' : 'ltr';
@@ -110,7 +128,9 @@ export function App() {
 
   const handleAddSpeciesOption = (
     scientificName: string,
-    commonLabel = ''
+    commonLabel = '',
+    family?: string,
+    order?: InsectOrder
   ): {
     created: SpeciesPresetOption | null;
     reason?: 'empty' | 'duplicate';
@@ -130,6 +150,8 @@ export function App() {
       scientificName: cleanName,
       label_fa: cleanLabel || undefined,
       label_en: cleanLabel || undefined,
+      family: family || undefined,
+      order: order || undefined,
       isCustom: true,
     };
     const updated = [...speciesOptions, created];
@@ -363,6 +385,11 @@ export function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F6F2]">
+      {showBackupBanner && (
+          <div className="bg-amber-100 border-b border-amber-300 text-amber-900 text-sm px-4 py-2 text-center">
+            ⚠️ از آخرین بکاپ، رکوردهای جدیدی ثبت شده. لطفاً به تب «Export» برو و «دانلود بکاپ JSON» را بزن.
+          </div>
+        )}
       <header className="sticky top-0 z-40 bg-gradient-to-b from-olive-900 to-olive-800 text-white border-b border-olive-900">
         <div className="max-w-6xl mx-auto px-4 pt-2.5 pb-0">
           <div className="flex items-center justify-between gap-4 pb-2.5">
@@ -507,7 +534,12 @@ export function App() {
           />
         )}
       </main>
-
+        <footer className="text-center text-xs text-stone-500 py-3 px-4 border-t border-earth-100">
+          <span className="font-mono tabular-nums">
+            {storageStats.pelletCount} pellets · {storageStats.identificationCount} IDs ·{' '}
+            {(storageStats.approxBytes / 1024 / 1024).toFixed(2)} MB used
+          </span>
+        </footer>
       <ToastContainer
         toasts={toasts}
         onDismiss={dismissToast}

@@ -15,6 +15,122 @@ export const STORAGE_KEYS = {
   LANG: 'bee_eater_lang',
 } as const;
 
+// ===== Backup / metadata keys =====
+const META = {
+  PELLETS_COUNTER: 'pellets_save_counter',
+  IDENTIFICATIONS_COUNTER: 'identifications_save_counter',
+  LAST_BACKUP_AT: 'bee_eater_last_backup_at',
+  COUNT_AT_BACKUP: 'bee_eater_pellet_count_at_last_backup',
+} as const;
+
+// ===== IndexedDB mirror (backup safety net) =====
+const IDB_NAME = 'bee-eater-pellets-db';
+const IDB_VERSION = 1;
+const IDB_STORES = {
+  PELLETS: 'pellets',
+  IDENTIFICATIONS: 'identifications',
+} as const;
+
+function openIDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORES.PELLETS)) {
+        db.createObjectStore(IDB_STORES.PELLETS);
+      }
+      if (!db.objectStoreNames.contains(IDB_STORES.IDENTIFICATIONS)) {
+        db.createObjectStore(IDB_STORES.IDENTIFICATIONS);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPut(store: string, value: unknown): Promise<void> {
+  try {
+    const db = await openIDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).put(value, 'latest');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) {
+    console.warn(`[storage] IDB put failed for ${store}`, e);
+  }
+}
+
+async function idbGet<T>(store: string): Promise<T | null> {
+  try {
+    const db = await openIDB();
+    const result = await new Promise<T | null>((resolve, reject) => {
+      const tx = db.transaction(store, 'readonly');
+      const req = tx.objectStore(store).get('latest');
+      req.onsuccess = () => resolve((req.result as T) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return result;
+  } catch (e) {
+    console.warn(`[storage] IDB get failed for ${store}`, e);
+    return null;
+  }
+}
+
+async function idbClearAll(): Promise<void> {
+  try {
+    const db = await openIDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([IDB_STORES.PELLETS, IDB_STORES.IDENTIFICATIONS], 'readwrite');
+      tx.objectStore(IDB_STORES.PELLETS).delete('latest');
+      tx.objectStore(IDB_STORES.IDENTIFICATIONS).delete('latest');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) {
+    console.warn('[storage] IDB clear failed', e);
+  }
+}
+
+/**
+ * On app startup: if IDB has newer data than localStorage
+ * (e.g. last save to localStorage failed due to quota,
+ *  or user cleared browser data), restore from IDB.
+ */
+export async function ensureDataRestored(): Promise<void> {
+  // Pellets
+  const lsCounter = parseInt(localStorage.getItem(META.PELLETS_COUNTER) || '0', 10);
+  const idbPellets = await idbGet<{ counter: number; data: PelletLog[] }>(IDB_STORES.PELLETS);
+  if (idbPellets && idbPellets.counter > lsCounter) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.PELLETS, JSON.stringify(idbPellets.data));
+      localStorage.setItem(META.PELLETS_COUNTER, String(idbPellets.counter));
+      console.info(`[storage] Restored ${idbPellets.data.length} pellets from IDB backup`);
+    } catch (e) {
+      console.error('[storage] Failed to restore pellets from IDB', e);
+    }
+  }
+  // Identifications
+  const lsIdCounter = parseInt(localStorage.getItem(META.IDENTIFICATIONS_COUNTER) || '0', 10);
+  const idbIds = await idbGet<{ counter: number; data: IdentificationEntry[] }>(
+    IDB_STORES.IDENTIFICATIONS,
+  );
+  if (idbIds && idbIds.counter > lsIdCounter) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.IDENTIFICATIONS, JSON.stringify(idbIds.data));
+      localStorage.setItem(META.IDENTIFICATIONS_COUNTER, String(idbIds.counter));
+      console.info(`[storage] Restored ${idbIds.data.length} identifications from IDB backup`);
+    } catch (e) {
+      console.error('[storage] Failed to restore identifications from IDB', e);
+    }
+  }
+}
+
+// ===== Pellets =====
 export function loadPelletLogs(): PelletLog[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PELLETS);
@@ -40,9 +156,16 @@ export function loadPelletLogs(): PelletLog[] {
 }
 
 export function savePelletLogs(pellets: PelletLog[]): void {
+  // 1) Mirror to IndexedDB first (fire-and-forget, always runs even if LS fails)
+  const counter = parseInt(localStorage.getItem(META.PELLETS_COUNTER) || '0', 10) + 1;
+  void idbPut(IDB_STORES.PELLETS, { counter, data: pellets });
+
+  // 2) Primary write to localStorage
   localStorage.setItem(STORAGE_KEYS.PELLETS, JSON.stringify(pellets));
+  localStorage.setItem(META.PELLETS_COUNTER, String(counter));
 }
 
+// ===== Identifications =====
 export function loadIdentifications(): IdentificationEntry[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.IDENTIFICATIONS);
@@ -60,9 +183,14 @@ export function loadIdentifications(): IdentificationEntry[] {
 }
 
 export function saveIdentifications(entries: IdentificationEntry[]): void {
+  const counter = parseInt(localStorage.getItem(META.IDENTIFICATIONS_COUNTER) || '0', 10) + 1;
+  void idbPut(IDB_STORES.IDENTIFICATIONS, { counter, data: entries });
+
   localStorage.setItem(STORAGE_KEYS.IDENTIFICATIONS, JSON.stringify(entries));
+  localStorage.setItem(META.IDENTIFICATIONS_COUNTER, String(counter));
 }
 
+// ===== Options (small, no IDB mirror needed) =====
 export function loadDateOptions(): DatePresetOption[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.DATE_OPTIONS);
@@ -87,7 +215,6 @@ export function loadSpeciesOptions(): SpeciesPresetOption[] {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return DEFAULT_SPECIES_OPTIONS;
     }
-    // Merge any newly shipped defaults that weren't in an older saved list while keeping user order/custom items
     const existingNames = new Set(
       parsed.map((item: SpeciesPresetOption) => item.scientificName.toLowerCase())
     );
@@ -104,11 +231,48 @@ export function saveSpeciesOptions(options: SpeciesPresetOption[]): void {
   localStorage.setItem(STORAGE_KEYS.SPECIES_OPTIONS, JSON.stringify(options));
 }
 
+// ===== Clear all (also clears IDB backup) =====
 export function clearAllStorageData(): void {
   localStorage.removeItem(STORAGE_KEYS.PELLETS);
   localStorage.removeItem(STORAGE_KEYS.IDENTIFICATIONS);
+  localStorage.removeItem(META.PELLETS_COUNTER);
+  localStorage.removeItem(META.IDENTIFICATIONS_COUNTER);
+  void idbClearAll();
 }
 
+// ===== Backup reminder helpers =====
+export function markBackupDone(): void {
+  localStorage.setItem(META.LAST_BACKUP_AT, new Date().toISOString());
+  localStorage.setItem(META.COUNT_AT_BACKUP, String(loadPelletLogs().length));
+}
+
+export function needsBackup(threshold = 5): boolean {
+  const lastBackup = localStorage.getItem(META.LAST_BACKUP_AT);
+  const current = loadPelletLogs().length;
+  if (!lastBackup) return current > 0;
+  const countAtBackup = parseInt(localStorage.getItem(META.COUNT_AT_BACKUP) || '0', 10);
+  return current - countAtBackup >= threshold;
+}
+
+// ===== Storage stats =====
+export function getStorageStats(): {
+  pelletCount: number;
+  identificationCount: number;
+  approxBytes: number;
+} {
+  let bytes = 0;
+  for (const key of Object.values(STORAGE_KEYS)) {
+    const v = localStorage.getItem(key);
+    if (v) bytes += v.length * 2; // UTF-16
+  }
+  return {
+    pelletCount: loadPelletLogs().length,
+    identificationCount: loadIdentifications().length,
+    approxBytes: bytes,
+  };
+}
+
+// ===== Backup JSON parsing (unchanged) =====
 export function parseBackupJson(rawText: string): {
   pellet_logs: PelletLog[];
   identification_entries: IdentificationEntry[];
@@ -144,8 +308,6 @@ export function parseBackupJson(rawText: string): {
       notes: typeof e.notes === 'string' ? e.notes : '',
     })),
     date_options: Array.isArray(data.date_options) ? data.date_options : undefined,
-    species_options: Array.isArray(data.species_options)
-      ? data.species_options
-      : undefined,
+    species_options: Array.isArray(data.species_options) ? data.species_options : undefined,
   };
 }

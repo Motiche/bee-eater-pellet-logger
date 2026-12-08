@@ -1,3 +1,4 @@
+import { markBackupDone } from '../utils/storage';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Archive,
@@ -155,7 +156,12 @@ export const ExportViewTab: React.FC<ExportViewTabProps> = ({
   };
 
   const handleJsonExport = () => {
+    if (pellets.length === 0 && identifications.length === 0) {
+      onNotify('info', t.exportView.errNoDataExport);
+      return;
+    }
     exportToJsonBackup(pellets, identifications, dateOptions, speciesOptions);
+    markBackupDone();  // ← این خط را اضافه کن
     onNotify('success', t.exportView.successJsonExport);
   };
 

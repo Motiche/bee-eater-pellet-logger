@@ -46,7 +46,9 @@ interface IdentificationTabProps {
   onConsumeInitialEditEntry?: () => void;
   onAddSpeciesOption: (
     scientificName: string,
-    commonLabel?: string
+    commonLabel?: string,
+    family?: string,
+    order?: InsectOrder
   ) => {
     created: SpeciesPresetOption | null;
     reason?: 'empty' | 'duplicate';
@@ -90,6 +92,11 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
   const [newSpeciesName, setNewSpeciesName] = useState('');
   const [newSpeciesLabel, setNewSpeciesLabel] = useState('');
   const [newSpeciesError, setNewSpeciesError] = useState('');
+  // ── New state for the "add species" panel ──
+  const [newSpeciesOrder, setNewSpeciesOrder] = useState<InsectOrder | ''>('');
+  const [newSpeciesFamilySelect, setNewSpeciesFamilySelect] = useState<string>(NOT_IDENTIFIED);
+  const [newSpeciesFamilyCustom, setNewSpeciesFamilyCustom] = useState('');
+
   const [bodyParts, setBodyParts] = useState<BodyPart[]>([]);
   const [mni, setMni] = useState('');
   const [photoBase64, setPhotoBase64] = useState('');
@@ -103,6 +110,29 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
     if (!order) return [];
     return COMMON_FAMILIES_BY_ORDER[order] || [];
   }, [order]);
+
+  // Family options for the "add species" panel (based on its own order)
+  const newSpeciesFamilyOptions = useMemo(() => {
+    if (!newSpeciesOrder) return [];
+    return COMMON_FAMILIES_BY_ORDER[newSpeciesOrder] || [];
+  }, [newSpeciesOrder]);
+
+  const filteredSpeciesOptions = useMemo(() => {
+    if (!order) return [];
+    return speciesOptions.filter((sp) => {
+      // همیشه گونه‌ای که الان انتخاب شده را نشان بده (تا موقع ویرایش گم نشود)
+      if (sp.scientificName === speciesSelect) return true;
+      // گونه‌های قدیمی بدون order → همیشه نمایش داده شوند
+      if (!sp.order) return true;
+      if (sp.order !== order) return false;
+      // اگر خانواده = Not Identified یا Other، همه‌ی گونه‌های راسته را نشان بده
+      if (familySelect === NOT_IDENTIFIED || familySelect === OTHER_SENTINEL) return true;
+      // اگر گونه family ندارد (قدیمی) → نشان بده
+      if (!sp.family) return true;
+      // در غیر این صورت فقط تطابق دقیق
+      return sp.family === familySelect;
+    });
+  }, [speciesOptions, order, familySelect, speciesSelect]);
 
   const entriesForPellet = useMemo(
     () => identifications.filter((item) => item.pellet_id === pellet.pellet_id),
@@ -169,13 +199,53 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
     return sp.scientificName;
   };
 
+  // Open/close the "add species" panel, pre-filling from current selection
+  const toggleAddSpeciesPanel = () => {
+    if (!showAddSpecies) {
+      // opening → prefill
+      setNewSpeciesOrder(order || '');
+      if (familySelect === OTHER_SENTINEL) {
+        setNewSpeciesFamilySelect(OTHER_SENTINEL);
+        setNewSpeciesFamilyCustom(familyCustom);
+      } else if (familySelect !== NOT_IDENTIFIED) {
+        setNewSpeciesFamilySelect(familySelect);
+        setNewSpeciesFamilyCustom('');
+      } else {
+        setNewSpeciesFamilySelect(NOT_IDENTIFIED);
+        setNewSpeciesFamilyCustom('');
+      }
+      setNewSpeciesError('');
+    }
+    setShowAddSpecies((v) => !v);
+  };
+
   const handleAddCustomSpecies = () => {
     const cleanName = newSpeciesName.trim();
     if (!cleanName) {
       setNewSpeciesError(t.idForm.errNewSpeciesEmpty);
       return;
     }
-    const result = onAddSpeciesOption(cleanName, newSpeciesLabel.trim());
+    if (!newSpeciesOrder) {
+      setNewSpeciesError(
+        lang === 'fa' ? 'ابتدا راسته را انتخاب کنید' : 'Please select an order first'
+      );
+      return;
+    }
+
+    const effectiveFamily =
+      newSpeciesFamilySelect === OTHER_SENTINEL
+        ? newSpeciesFamilyCustom.trim() || undefined
+        : newSpeciesFamilySelect !== NOT_IDENTIFIED
+          ? newSpeciesFamilySelect
+          : undefined;
+
+    const result = onAddSpeciesOption(
+      cleanName,
+      newSpeciesLabel.trim(),
+      effectiveFamily,
+      newSpeciesOrder as InsectOrder
+    );
+
     if (result.reason === 'empty') {
       setNewSpeciesError(t.idForm.errNewSpeciesEmpty);
       return;
@@ -192,6 +262,21 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
       return;
     }
     if (result.created) {
+      // Sync main form's Order/Family so the new species is visible in the dropdown
+      setOrder(result.created.order!);
+      if (result.created.family) {
+        const famOpts = COMMON_FAMILIES_BY_ORDER[result.created.order!] || [];
+        if (famOpts.includes(result.created.family)) {
+          setFamilySelect(result.created.family);
+          setFamilyCustom('');
+        } else {
+          setFamilySelect(OTHER_SENTINEL);
+          setFamilyCustom(result.created.family);
+        }
+      } else {
+        setFamilySelect(NOT_IDENTIFIED);
+        setFamilyCustom('');
+      }
       setSpeciesSelect(result.created.scientificName);
       setSpeciesCustom('');
       setShowAddSpecies(false);
@@ -401,7 +486,7 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
         </div>
       </div>
 
-      {/* Identification Entry Form (No separate Pellet_ID selector!) */}
+      {/* Identification Entry Form */}
       <section
         aria-labelledby="id-form-heading"
         className="bg-white rounded-xl border border-earth-200 p-5 sm:p-8 shadow-xs"
@@ -451,9 +536,9 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
                     setOrder(e.target.value as InsectOrder);
                     setFamilySelect(NOT_IDENTIFIED);
                     setFamilyCustom('');
-                    if (errors.order) {
-                      setErrors((prev) => ({ ...prev, order: undefined }));
-                    }
+                    setSpeciesSelect(NOT_IDENTIFIED);
+                    setSpeciesCustom('');
+                    if (errors.order) setErrors((prev) => ({ ...prev, order: undefined }));
                   }}
                   className={`${selectBase} ${errors.order ? 'border-red-500' : ''}`}
                 >
@@ -490,6 +575,8 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
                   value={familySelect}
                   onChange={(e) => {
                     setFamilySelect(e.target.value);
+                    setSpeciesSelect(NOT_IDENTIFIED);
+                    setSpeciesCustom('');
                     if (errors.family) {
                       setErrors((prev) => ({ ...prev, family: undefined }));
                     }
@@ -552,7 +639,7 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
                 </label>
                 <button
                   type="button"
-                  onClick={() => setShowAddSpecies((v) => !v)}
+                  onClick={toggleAddSpeciesPanel}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-olive-700 hover:text-olive-900 transition"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -566,15 +653,33 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
                     id="id-species-select"
                     value={speciesSelect}
                     onChange={(e) => {
-                      setSpeciesSelect(e.target.value);
-                      if (errors.species) {
-                        setErrors((prev) => ({ ...prev, species: undefined }));
+                      const nextSpecies = e.target.value;
+                      setSpeciesSelect(nextSpecies);
+                      if (errors.species) setErrors((prev) => ({ ...prev, species: undefined }));
+
+                      // اگر خانواده مشخص نیست، از روی گونه ست کن
+                      if (
+                        nextSpecies !== NOT_IDENTIFIED &&
+                        nextSpecies !== OTHER_SENTINEL &&
+                        (familySelect === NOT_IDENTIFIED || familySelect === OTHER_SENTINEL)
+                      ) {
+                        const sp = speciesOptions.find((s) => s.scientificName === nextSpecies);
+                        if (sp?.family) {
+                          const famOpts = COMMON_FAMILIES_BY_ORDER[order] || [];
+                          if (famOpts.includes(sp.family)) {
+                            setFamilySelect(sp.family);
+                            setFamilyCustom('');
+                          } else {
+                            setFamilySelect(OTHER_SENTINEL);
+                            setFamilyCustom(sp.family);
+                          }
+                        }
                       }
                     }}
                     className={selectBase}
                   >
                     <option value={NOT_IDENTIFIED}>{t.idForm.notIdentified}</option>
-                    {speciesOptions.map((sp) => (
+                    {filteredSpeciesOptions.map((sp) => (
                       <option key={sp.id} value={sp.scientificName}>
                         {formatSpeciesOptionLabel(sp)}
                       </option>
@@ -604,6 +709,86 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
 
               {showAddSpecies && (
                 <div className="mt-2 p-3 rounded-xl bg-earth-50 border border-earth-200 space-y-2.5">
+                  {/* Order for the new species */}
+                  <div>
+                    <label
+                      htmlFor="new-species-order"
+                      className="block text-xs font-semibold text-stone-700 mb-1"
+                    >
+                      {t.idForm.order}{' '}
+                      <span className="text-red-600" aria-hidden="true">*</span>
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="new-species-order"
+                        value={newSpeciesOrder}
+                        onChange={(e) => {
+                          setNewSpeciesOrder(e.target.value as InsectOrder);
+                          setNewSpeciesFamilySelect(NOT_IDENTIFIED);
+                          setNewSpeciesFamilyCustom('');
+                        }}
+                        className={selectBase}
+                      >
+                        <option value="">{t.common.selectPlaceholder}</option>
+                        {INSECT_ORDERS.map((ord) => (
+                          <option key={ord} value={ord}>
+                            {ord}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="w-4 h-4 text-stone-400 pointer-events-none absolute top-1/2 -translate-y-1/2 end-3"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Family for the new species */}
+                  <div>
+                    <label
+                      htmlFor="new-species-family"
+                      className="block text-xs font-semibold text-stone-700 mb-1"
+                    >
+                      {t.idForm.family}
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="new-species-family"
+                        value={newSpeciesFamilySelect}
+                        onChange={(e) => {
+                          setNewSpeciesFamilySelect(e.target.value);
+                          if (e.target.value !== OTHER_SENTINEL) {
+                            setNewSpeciesFamilyCustom('');
+                          }
+                        }}
+                        className={selectBase}
+                      >
+                        <option value={NOT_IDENTIFIED}>{t.idForm.notIdentified}</option>
+                        {newSpeciesFamilyOptions.map((fam) => (
+                          <option key={fam} value={fam}>
+                            {fam}
+                          </option>
+                        ))}
+                        <option value={OTHER_SENTINEL}>{t.idForm.otherOption}</option>
+                      </select>
+                      <ChevronDown
+                        className="w-4 h-4 text-stone-400 pointer-events-none absolute top-1/2 -translate-y-1/2 end-3"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    {newSpeciesFamilySelect === OTHER_SENTINEL && (
+                      <input
+                        type="text"
+                        dir={newSpeciesFamilyCustom ? 'ltr' : 'auto'}
+                        value={newSpeciesFamilyCustom}
+                        onChange={(e) => setNewSpeciesFamilyCustom(e.target.value)}
+                        placeholder={t.idForm.familyOtherPlaceholder}
+                        className={`${inputBase} text-start mt-2`}
+                      />
+                    )}
+                  </div>
+
+                  {/* Scientific name */}
                   <div>
                     <label htmlFor="new-species-name" className="sr-only">
                       {t.idForm.newSpeciesNamePlaceholder}
@@ -621,6 +806,8 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
                       className={`${inputBase} text-start`}
                     />
                   </div>
+
+                  {/* Common label */}
                   <div>
                     <label htmlFor="new-species-label" className="sr-only">
                       {t.idForm.newSpeciesLabelPlaceholder}
@@ -634,11 +821,13 @@ export const IdentificationTab: React.FC<IdentificationTabProps> = ({
                       className={inputBase}
                     />
                   </div>
+
                   {newSpeciesError && (
                     <p role="alert" className="text-xs text-red-700 font-medium">
                       {newSpeciesError}
                     </p>
                   )}
+
                   <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"

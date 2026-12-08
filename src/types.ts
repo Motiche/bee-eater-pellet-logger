@@ -28,6 +28,8 @@ export interface SpeciesPresetOption {
   scientificName: string;
   label_fa?: string;
   label_en?: string;
+  family?: string;
+  order?: InsectOrder;  
   isCustom?: boolean;
 }
 
@@ -67,87 +69,23 @@ export const COMMON_FAMILIES_BY_ORDER: Partial<Record<InsectOrder, string[]>> = 
   Diptera: ['Asilidae', 'Syrphidae', 'Tabanidae', 'Muscidae'],
   Heteroptera: ['Pentatomidae', 'Coreidae', 'Lygaeidae'],
   Orthoptera: ['Acrididae', 'Tettigoniidae', 'Gryllidae'],
+  'Auchenorrhyncha–Homoptera': ['Cicadidae', 'Cercopidae', 'Cicadellidae'],
 };
 
 export const DEFAULT_SPECIES_OPTIONS: SpeciesPresetOption[] = [
-  {
-    id: 'sp_apis_mellifera',
-    scientificName: 'Apis mellifera',
-    label_fa: 'زنبور عسل',
-    label_en: 'Western honeybee',
-  },
-  {
-    id: 'sp_vespa_orientalis',
-    scientificName: 'Vespa orientalis',
-    label_fa: 'زنبور قرمز خاوری',
-    label_en: 'Oriental hornet',
-  },
-  {
-    id: 'sp_vespa_crabro',
-    scientificName: 'Vespa crabro',
-    label_fa: 'زنبور سرخ',
-    label_en: 'European hornet',
-  },
-  {
-    id: 'sp_vespula_germanica',
-    scientificName: 'Vespula germanica',
-    label_fa: 'زنبور زرد',
-    label_en: 'German wasp',
-  },
-  {
-    id: 'sp_polistes_dominula',
-    scientificName: 'Polistes dominula',
-    label_fa: 'زنبور کاغذی',
-    label_en: 'Paper wasp',
-  },
-  {
-    id: 'sp_xylocopa_violacea',
-    scientificName: 'Xylocopa violacea',
-    label_fa: 'زنبور نجار بنفش',
-    label_en: 'Violet carpenter bee',
-  },
-  {
-    id: 'sp_bombus_terrestris',
-    scientificName: 'Bombus terrestris',
-    label_fa: 'زنبور مخملی',
-    label_en: 'Buff-tailed bumblebee',
-  },
-  {
-    id: 'sp_halictus_spp',
-    scientificName: 'Halictus spp.',
-    label_fa: 'زنبور عرق‌خوار',
-    label_en: 'Sweat bee',
-  },
-  {
-    id: 'sp_anax_imperator',
-    scientificName: 'Anax imperator',
-    label_fa: 'آسیابک امپراتور',
-    label_en: 'Emperor dragonfly',
-  },
-  {
-    id: 'sp_sympetrum_striolatum',
-    scientificName: 'Sympetrum striolatum',
-    label_fa: 'سنجاقک قرمز',
-    label_en: 'Common darter',
-  },
-  {
-    id: 'sp_cetonia_aurata',
-    scientificName: 'Cetonia aurata',
-    label_fa: 'سوسک گل‌خوار سبز',
-    label_en: 'Rose chafer',
-  },
-  {
-    id: 'sp_calliptamus_italicus',
-    scientificName: 'Calliptamus italicus',
-    label_fa: 'ملخ ایتالیایی',
-    label_en: 'Italian locust',
-  },
-  {
-    id: 'sp_cicada_orni',
-    scientificName: 'Cicada orni',
-    label_fa: 'زنجره',
-    label_en: 'Manna cicada',
-  },
+  { id: 'sp_apis_mellifera', scientificName: 'Apis mellifera', label_fa: 'زنبور عسل', label_en: 'Western honeybee', family: 'Apidae', order: 'Hymenoptera' },
+  { id: 'sp_vespa_orientalis', scientificName: 'Vespa orientalis', label_fa: 'زنبور قرمز خاوری', label_en: 'Oriental hornet', family: 'Vespidae', order: 'Hymenoptera' },
+  { id: 'sp_vespa_crabro', scientificName: 'Vespa crabro', label_fa: 'زنبور سرخ', label_en: 'European hornet', family: 'Vespidae', order: 'Hymenoptera' },
+  { id: 'sp_vespula_germanica', scientificName: 'Vespula germanica', label_fa: 'زنبور زرد', label_en: 'German wasp', family: 'Vespidae', order: 'Hymenoptera' },
+  { id: 'sp_polistes_dominula', scientificName: 'Polistes dominula', label_fa: 'زنبور کاغذی', label_en: 'Paper wasp', family: 'Vespidae', order: 'Hymenoptera' },
+  { id: 'sp_xylocopa_violacea', scientificName: 'Xylocopa violacea', label_fa: 'زنبور نجار بنفش', label_en: 'Violet carpenter bee', family: 'Apidae', order: 'Hymenoptera' },
+  { id: 'sp_bombus_terrestris', scientificName: 'Bombus terrestris', label_fa: 'زنبور مخملی', label_en: 'Buff-tailed bumblebee', family: 'Apidae', order: 'Hymenoptera' },
+  { id: 'sp_halictus_spp', scientificName: 'Halictus spp.', label_fa: 'زنبور عرق‌خوار', label_en: 'Sweat bee', family: 'Halictidae', order: 'Hymenoptera' },
+  { id: 'sp_anax_imperator', scientificName: 'Anax imperator', label_fa: 'آسیابک امپراتور', label_en: 'Emperor dragonfly', family: 'Aeshnidae', order: 'Odonata' },
+  { id: 'sp_sympetrum_striolatum', scientificName: 'Sympetrum striolatum', label_fa: 'سنجاقک قرمز', label_en: 'Common darter', family: 'Libellulidae', order: 'Odonata' },
+  { id: 'sp_cetonia_aurata', scientificName: 'Cetonia aurata', label_fa: 'سوسک گل‌خوار سبز', label_en: 'Rose chafer', family: 'Scarabaeidae', order: 'Coleoptera' },
+  { id: 'sp_calliptamus_italicus', scientificName: 'Calliptamus italicus', label_fa: 'ملخ ایتالیایی', label_en: 'Italian locust', family: 'Acrididae', order: 'Orthoptera' },
+  { id: 'sp_cicada_orni', scientificName: 'Cicada orni', label_fa: 'زنجره', label_en: 'Manna cicada', family: 'Cicadidae', order: 'Auchenorrhyncha–Homoptera' },
 ];
 
 export interface PelletLog {
